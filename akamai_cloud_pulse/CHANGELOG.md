@@ -2,12 +2,13 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.0 / 2026-09-24
+## 0.3.0 / 2026-12-04
 
 ***Added***:
 
 * Collect log delivery (`logs`) metrics for log streams: successful and failed upload counts and the upload error rate.
-* Collect LKE Enterprise (`lke`) metrics. Standard LKE clusters are skipped because Cloud Pulse does not report metrics for them. Cloud Pulse metrics for LKE Enterprise are in limited availability, and this support has not been verified against a live cluster.
+* Collect Linode (`linode`) and Block Storage (`blockstorage`) metrics: normalized CPU usage, disk IOPS, and network traffic per Linode, and read and write operations and bytes per attached volume. Block Storage latency percentiles are collected only when listed in `metrics`, because Cloud Pulse currently reports the percentile itself instead of a latency in milliseconds.
+* Collect LKE Enterprise (`lke`) metrics. Standard LKE clusters are skipped because Cloud Pulse rejects them. This support has not been verified against a live LKE Enterprise cluster.
 
 ## 0.2.0 / 2026-09-19
 

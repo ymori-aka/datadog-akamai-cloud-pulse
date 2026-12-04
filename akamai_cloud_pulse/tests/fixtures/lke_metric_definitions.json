@@ -1,70 +1,68 @@
 {
   "data": [
     {
+      "label": "Ready Worker Nodes",
       "metric": "lke_e_ready_worker_nodes",
-      "label": "Ready worker nodes",
-      "unit": "count",
+      "unit": "Count",
       "metric_type": "gauge",
       "scrape_interval": "60s",
-      "is_alertable": true,
+      "is_alertable": false,
       "available_aggregate_functions": [
         "avg",
-        "min",
         "max",
-        "sum"
+        "min"
       ],
       "dimensions": []
     },
     {
+      "label": "Not Ready Worker Nodes",
       "metric": "lke_e_not_ready_worker_nodes",
-      "label": "Not ready worker nodes",
-      "unit": "count",
+      "unit": "Count",
       "metric_type": "gauge",
       "scrape_interval": "60s",
-      "is_alertable": true,
+      "is_alertable": false,
       "available_aggregate_functions": [
         "avg",
-        "min",
         "max",
-        "sum"
+        "min"
       ],
       "dimensions": []
     },
     {
+      "label": "Apiserver request rate",
       "metric": "lke_e_apiserver_request_rate",
-      "label": "API server request rate",
-      "unit": "request/s",
+      "unit": "rate",
       "metric_type": "gauge",
       "scrape_interval": "60s",
-      "is_alertable": true,
+      "is_alertable": false,
       "available_aggregate_functions": [
-        "avg",
         "sum"
       ],
       "dimensions": []
     },
     {
+      "label": "Apiserver request error rate",
       "metric": "lke_e_apiserver_request_error_rate",
-      "label": "API server request error rate",
-      "unit": "failed requests/s",
+      "unit": "rate",
       "metric_type": "gauge",
       "scrape_interval": "60s",
-      "is_alertable": true,
+      "is_alertable": false,
       "available_aggregate_functions": [
-        "avg",
         "sum"
       ],
       "dimensions": []
     },
     {
+      "label": "Apiserver availability",
       "metric": "lke_e_apiserver_availability_percent",
-      "label": "API server availability",
       "unit": "%",
       "metric_type": "gauge",
       "scrape_interval": "60s",
-      "is_alertable": true,
+      "is_alertable": false,
       "available_aggregate_functions": [
-        "avg"
+        "avg",
+        "max",
+        "min"
       ],
       "dimensions": []
     }

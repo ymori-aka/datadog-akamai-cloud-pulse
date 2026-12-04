@@ -1,0 +1,23 @@
+{
+  "data": [
+    {
+      "id": 7001,
+      "label": "web-1",
+      "region": "us-ord",
+      "type": "g6-nanode-1",
+      "status": "running",
+      "lke_cluster_id": null
+    },
+    {
+      "id": 7002,
+      "label": "lke100-pool-a",
+      "region": "us-sea",
+      "type": "g6-standard-2",
+      "status": "running",
+      "lke_cluster_id": 100
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "results": 2
+}

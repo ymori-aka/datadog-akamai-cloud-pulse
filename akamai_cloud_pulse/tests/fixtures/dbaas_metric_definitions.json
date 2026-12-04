@@ -71,10 +71,10 @@
       "scrape_interval": "60s",
       "is_alertable": true,
       "available_aggregate_functions": [
-        "avg",
         "max",
         "min",
-        "sum"
+        "sum",
+        "avg"
       ],
       "dimensions": [
         {
@@ -95,10 +95,10 @@
       "scrape_interval": "60s",
       "is_alertable": false,
       "available_aggregate_functions": [
-        "avg",
         "max",
         "min",
-        "sum"
+        "sum",
+        "avg"
       ],
       "dimensions": [
         {
@@ -119,10 +119,10 @@
       "scrape_interval": "60s",
       "is_alertable": true,
       "available_aggregate_functions": [
-        "avg",
         "max",
         "min",
-        "sum"
+        "sum",
+        "avg"
       ],
       "dimensions": [
         {
@@ -143,10 +143,10 @@
       "scrape_interval": "60s",
       "is_alertable": false,
       "available_aggregate_functions": [
-        "avg",
         "max",
         "min",
-        "sum"
+        "sum",
+        "avg"
       ],
       "dimensions": [
         {

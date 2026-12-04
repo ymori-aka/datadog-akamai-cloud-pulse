@@ -20,19 +20,28 @@ Supported services:
 | `objectstorage` | Object Storage | content stored, objects, requests, responses, throughput, time to first byte per bucket |
 | `logs` | Log delivery streams | successful and failed upload counts, upload error rate per stream |
 | `lke` | LKE Enterprise | ready and not ready worker nodes, API server request rate, error rate, and availability |
+| `linode` | Linodes | normalized CPU usage, disk IOPS, network traffic rate per Linode |
+| `blockstorage` | Block Storage volumes | read and write operations and bytes per volume (latency percentiles on request, see below) |
 
 The check tags every metric with the entity ID, label, and region. It adds the
 database engine and version for databases, and the LKE cluster for NodeBalancers
 that LKE creates. Object Storage metrics are tagged with `bucket` and `endpoint`,
 and with `request_type` or `response_type` where Cloud Pulse provides them.
 LKE Enterprise metrics are tagged with the cluster label and Kubernetes version.
+Linode metrics are tagged with the instance type and, for LKE nodes, the LKE cluster ID.
+Volume metrics are tagged with the attached Linode's ID and label.
 Log delivery metrics are tagged with the stream label, type, and status. Destination
 details are never tagged, because they include access key IDs.
 
-> **LKE Enterprise is untested.** Cloud Pulse metrics for LKE Enterprise are in
-> [limited availability][14]; open a support ticket to join the program. The account
-> used to develop this check has no access, so `lke` support follows the documented
-> metric names but has not been run against a live cluster. Reports are welcome.
+> **LKE Enterprise is untested.** Cloud Pulse metrics for [LKE Enterprise][14] are
+> available to all accounts, and the check reads the live metric definitions. The
+> account used to develop this check has no LKE Enterprise cluster, so `lke` has not
+> been run against a live cluster. Reports are welcome.
+
+> **Block Storage latency is not collected by default.** As of December 2026, Cloud Pulse
+> returns the percentile itself for `volume_*_latency_p50/p90/p95/p99` (for example,
+> `50` for p50 and `99` for p99) instead of a latency in milliseconds. To collect them
+> anyway, list them in `metrics`.
 
 ## Setup
 
@@ -45,6 +54,8 @@ Create an Akamai Cloud [personal access token][2] with these scopes:
 - `NodeBalancers`: Read Only (for `nodebalancer`)
 - `Object Storage`: Read Only (for `objectstorage`)
 - `Kubernetes`: Read Only (for `lke`)
+- `Linodes`: Read Only (for `linode`)
+- `Volumes`: Read Only (for `blockstorage`)
 
 Listing log streams (`logs`) needs only the `Monitor` scope.
 
@@ -97,6 +108,8 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
    - `logs` collects every log stream on the account. `entity_ids` are stream IDs.
    - `lke` only collects LKE Enterprise clusters. Standard LKE clusters have no
      Cloud Pulse metrics and are skipped automatically.
+   - `blockstorage` skips volumes that are not attached to a Linode, and leaves out the
+     latency percentiles unless you list them in `metrics`.
    - Keep the token out of plain-text config with [secrets management][7], for
      example `personal_access_token: ENC[cloud_pulse_pat]`.
 
@@ -125,7 +138,7 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
   bucket on the account.
 - Cloud Pulse aggregates data into buckets that match each metric's scrape
   interval: 1 minute for databases and most Object Storage metrics, 5 minutes for
-  NodeBalancers, 15 minutes for Object Storage time to first byte, and 1 hour for
+  NodeBalancers, Linodes, and volumes, 15 minutes for Object Storage time to first byte, and 1 hour for
   Object Storage content stored and object count.
 - The newest bucket is often incomplete, so the check submits only the latest
   **complete** bucket. Values therefore trail real time by one bucket.
@@ -175,8 +188,9 @@ This integration does not include any events.
 | `403` with `entity_ids are not valid` | A configured entity was deleted or the token cannot read it. |
 | No Object Storage metrics for a region | Cloud Pulse does not support Object Storage metrics in that region yet. |
 | Unauthorized when listing buckets | The token lacks the `Object Storage` read scope. |
-| No `logs` metrics for a stream | The stream did not attempt a delivery in the last interval. Log delivery metrics are in limited availability; open a support ticket if the service is missing from `GET /v4/monitor/services`. |
-| No `lke` metrics at all | The account is not in the LKE Enterprise limited availability program, or the clusters are standard LKE. |
+| No `logs` metrics for a stream | The stream did not attempt a delivery in the last interval. Open a support ticket if `logs` is missing from `GET /v4/monitor/services`. |
+| No `linode` or `blockstorage` metrics for a region | Cloud Pulse metrics for Linodes and Block Storage are in limited availability in core regions only. Check the `monitors` field of `GET /v4/regions`. Requests in other regions succeed with no data. |
+| No `lke` metrics at all | The clusters are standard LKE. Cloud Pulse rejects them (`Must be LKE Enterprise Clusters`), so the check skips them. |
 | A metric is missing for some entities | The metric does not apply, for example UDP metrics on a NodeBalancer with only TCP configs. |
 
 Open an issue at [ymori-aka/datadog-akamai-cloud-pulse][13].

@@ -15,7 +15,7 @@
             "id": 1,
             "definition": {
               "type": "note",
-              "content": "This dashboard shows [Akamai Cloud Pulse](https://techdocs.akamai.com/cloud-computing/docs/akamai-cloud-pulse) metrics for Managed Databases, NodeBalancers, Object Storage, LKE Enterprise clusters, and log delivery streams on Akamai Cloud.\n\nValues are the most recent complete Cloud Pulse bucket (1 minute for databases and most Object Storage metrics, 5 minutes for NodeBalancers, 1 hour for Object Storage content), so they trail real time by up to one bucket.\n\nUse the template variables to filter by region, entity label, LKE cluster, or bucket.",
+              "content": "This dashboard shows [Akamai Cloud Pulse](https://techdocs.akamai.com/cloud-computing/docs/akamai-cloud-pulse) metrics for Managed Databases, NodeBalancers, Object Storage, LKE Enterprise clusters, log delivery streams, Linodes, and Block Storage volumes on Akamai Cloud.\n\nValues are the most recent complete Cloud Pulse bucket (1 minute for databases and most Object Storage metrics, 5 minutes for NodeBalancers, Linodes, and volumes, 1 hour for Object Storage content), so they trail real time by up to one bucket.\n\nUse the template variables to filter by region, entity label, LKE cluster, LKE cluster ID (Linodes that are LKE nodes), or bucket.",
               "background_color": "white",
               "font_size": "14",
               "text_align": "left",
@@ -1575,6 +1575,292 @@
         "width": 12,
         "height": 7
       }
+    },
+    {
+      "id": 47,
+      "definition": {
+        "title": "Linodes",
+        "background_color": "vivid_green",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 48,
+            "definition": {
+              "title": "CPU usage (%) by Linode",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "avg:akamai_cloud_pulse.linode.cpu_usage_pct{$region,$entity_label,$lke_cluster_id} by {entity_label}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 49,
+            "definition": {
+              "title": "CPU usage (%)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "alias": "cpu"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "avg:akamai_cloud_pulse.linode.cpu_usage_pct{$region,$entity_label,$lke_cluster_id} by {entity_label}"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 50,
+            "definition": {
+              "title": "Network traffic (Kbps)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "alias": "traffic"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.linode.network_traffic_rate_kbps{$region,$entity_label,$lke_cluster_id} by {entity_label,pattern}"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 51,
+            "definition": {
+              "title": "Disk IOPS",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "alias": "iops"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.linode.disk_io_rate_iops{$region,$entity_label,$lke_cluster_id} by {entity_label,operation}"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 50,
+        "width": 12,
+        "height": 7
+      }
+    },
+    {
+      "id": 52,
+      "definition": {
+        "title": "Block Storage",
+        "background_color": "vivid_orange",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 53,
+            "definition": {
+              "title": "Operations per interval",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "alias": "read"
+                    },
+                    {
+                      "formula": "q1",
+                      "alias": "write"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.blockstorage.read_ops{$region,$entity_label} by {entity_label}"
+                    },
+                    {
+                      "name": "q1",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.blockstorage.write_ops{$region,$entity_label} by {entity_label}"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 54,
+            "definition": {
+              "title": "Data per interval (KB)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "q0",
+                      "alias": "read"
+                    },
+                    {
+                      "formula": "q1",
+                      "alias": "write"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "q0",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.blockstorage.read_bytes{$region,$entity_label} by {entity_label}"
+                    },
+                    {
+                      "name": "q1",
+                      "data_source": "metrics",
+                      "query": "sum:akamai_cloud_pulse.blockstorage.write_bytes{$region,$entity_label} by {entity_label}"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 57,
+        "width": 12,
+        "height": 4
+      }
     }
   ],
   "template_variables": [
@@ -1599,6 +1885,12 @@
     {
       "name": "bucket",
       "prefix": "bucket",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "lke_cluster_id",
+      "prefix": "lke_cluster_id",
       "available_values": [],
       "default": "*"
     }

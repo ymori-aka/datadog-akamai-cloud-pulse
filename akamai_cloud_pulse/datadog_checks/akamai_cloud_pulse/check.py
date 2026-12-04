@@ -32,6 +32,7 @@ AGGREGATE_PREFERENCE = ('avg', 'sum', 'max', 'min')
 #   metric_prefix   prefix to strip from Cloud Pulse metric names
 #   regional        metrics are queried with entity_region, and the token covers
 #                   the whole account (Object Storage rejects entity_ids on the token)
+#   default_exclude metric name prefixes left out unless listed in `metrics`
 SERVICES: dict[str, dict[str, Any]] = {
     'dbaas': {
         'list_path': '/databases/instances',
@@ -62,6 +63,21 @@ SERVICES: dict[str, dict[str, Any]] = {
         'id_field': 'hostname',
         'metric_prefix': 'obj_',
         'regional': True,
+    },
+    'linode': {
+        'list_path': '/linode/instances',
+        'id_field': 'id',
+        'metric_prefix': 'vm_',
+        'regional': False,
+    },
+    'blockstorage': {
+        'list_path': '/volumes',
+        'id_field': 'id',
+        'metric_prefix': 'volume_',
+        'regional': False,
+        # As of 2026-12-04 the latency percentiles report the percentile itself
+        # (p50 -> 50, p99 -> 99) instead of milliseconds.
+        'default_exclude': ('volume_read_latency_', 'volume_write_latency_'),
     },
 }
 
@@ -138,6 +154,9 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             if unknown:
                 self.log.warning('Unknown %s metrics ignored: %s', service_type, ', '.join(sorted(unknown)))
             definitions = [d for d in definitions if d['metric'] in wanted]
+        else:
+            excluded = SERVICES[service_type].get('default_exclude', ())
+            definitions = [d for d in definitions if not d['metric'].startswith(excluded)]
 
         # Metrics with different scrape intervals are queried separately, each at
         # most once per interval: hourly metrics (for example Object Storage bucket
@@ -330,6 +349,9 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             if service_type == 'lke' and item.get('tier') != 'enterprise':
                 # Cloud Pulse only reports metrics for LKE Enterprise clusters.
                 continue
+            if service_type == 'blockstorage' and not item.get('linode_id'):
+                # Detached volumes have no I/O to report.
+                continue
             if not item.get(id_field):
                 continue
             discovered[str(item[id_field])] = _entity_tags(service_type, item)
@@ -384,6 +406,15 @@ def _entity_tags(service_type: str, item: dict[str, Any]) -> list[str]:
             tags.append(f'lke_cluster_id:{cluster["id"]}')
         if cluster.get('label'):
             tags.append(f'lke_cluster:{cluster["label"]}')
+    elif service_type == 'linode':
+        if item.get('type'):
+            tags.append(f'instance_type:{item["type"]}')
+        if item.get('lke_cluster_id'):
+            tags.append(f'lke_cluster_id:{item["lke_cluster_id"]}')
+    elif service_type == 'blockstorage':
+        # linode_id itself comes back as a metric dimension.
+        if item.get('linode_label'):
+            tags.append(f'linode_label:{item["linode_label"]}')
     return tags
 
 

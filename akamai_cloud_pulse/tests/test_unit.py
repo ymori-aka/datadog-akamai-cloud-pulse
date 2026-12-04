@@ -18,6 +18,13 @@ from .conftest import COMPLETE_VALUE, FakeCloudPulse
 pytestmark = pytest.mark.unit
 
 
+BLOCKSTORAGE_LATENCY = {
+    f'akamai_cloud_pulse.blockstorage.{op}_latency_{p}'
+    for op in ('read', 'write')
+    for p in ('p50', 'p90', 'p95', 'p99')
+}
+
+
 def _metric_requests(fake: FakeCloudPulse) -> list[dict]:
     return [body for method, url, body, _ in fake.requests if url.endswith('/metrics')]
 
@@ -91,6 +98,34 @@ def test_check_collects_all_metrics(
             'aggregate_function:avg',
         ],
     )
+    # One series per Linode (7001 in us-ord, 7002 in us-sea).
+    aggregator.assert_metric('akamai_cloud_pulse.linode.cpu_usage_pct', value=COMPLETE_VALUE, count=2)
+    for tag in ('entity_id:7001', 'entity_label:web-1', 'instance_type:g6-nanode-1', 'aggregate_function:avg'):
+        aggregator.assert_metric_has_tag('akamai_cloud_pulse.linode.cpu_usage_pct', tag)
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.linode.cpu_usage_pct', 'lke_cluster_id:100')
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.linode.disk_io_rate_iops', 'disk_device:sda')
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.linode.network_traffic_rate_kbps', 'pattern:publicin')
+    aggregator.assert_metric(
+        'akamai_cloud_pulse.blockstorage.read_ops',
+        value=COMPLETE_VALUE,
+        count=1,
+        tags=[
+            'team:test',
+            'entity_id:8001',
+            'region:us-ord',
+            'entity_label:web-data',
+            'linode_label:web-1',
+            'linode_id:7001',
+            'aggregate_function:sum',
+        ],
+    )
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.blockstorage.write_bytes', 'aggregate_function:sum')
+    # Volume latency percentiles are left out unless requested (see test_default_excluded_metrics).
+    for name in BLOCKSTORAGE_LATENCY:
+        aggregator.assert_metric(name, count=0)
+    # Detached volumes are not monitored.
+    for metric in aggregator.metrics('akamai_cloud_pulse.blockstorage.read_ops'):
+        assert 'entity_id:8002' not in metric.tags
     # Log streams carry no region and are queried together; destination details are never tagged.
     aggregator.assert_metric(
         'akamai_cloud_pulse.logs.success_upload_count',
@@ -115,16 +150,17 @@ def test_check_collects_all_metrics(
     for metric in aggregator.metrics('akamai_cloud_pulse.dbaas.cpu_usage'):
         assert 'entity_id:1003' not in metric.tags
 
-    for service_type in ('dbaas', 'nodebalancer', 'objectstorage', 'lke', 'logs'):
+    for service_type in ('dbaas', 'nodebalancer', 'objectstorage', 'lke', 'logs', 'linode', 'blockstorage'):
         aggregator.assert_service_check(
             'akamai_cloud_pulse.can_connect',
             AgentCheck.OK,
             tags=[f'service_type:{service_type}', 'team:test'],
             count=1,
         )
-    # Every metric declared in metadata.csv is emitted.
+    # Every metric declared in metadata.csv is emitted, except those collected only on request.
     for name in get_metadata_metrics():
-        aggregator.assert_metric(name, at_least=1)
+        if name not in BLOCKSTORAGE_LATENCY:
+            aggregator.assert_metric(name, at_least=1)
     aggregator.assert_all_metrics_covered()
 
 
@@ -139,8 +175,10 @@ def test_requests_respect_api_limits(
     # 15 nodebalancer metrics -> 3 requests x 2 regions,
     # 21 objectstorage metrics in 3 scrape intervals (2 + 1 + 18 metrics) -> 1 + 1 + 4 requests x 2 regions,
     # 5 lke metrics -> 1 request x 2 regions,
-    # 3 logs metrics -> 1 request (log streams have no region).
-    assert len(bodies) == 2 + 6 + 12 + 2 + 1
+    # 3 logs metrics -> 1 request (log streams have no region),
+    # 3 linode metrics -> 1 request x 2 regions,
+    # 4 blockstorage metrics (latency percentiles excluded) -> 1 request (one attached volume).
+    assert len(bodies) == 2 + 6 + 12 + 2 + 1 + 2 + 1
     for body in bodies:
         assert len(body['metrics']) <= 5
         assert body['group_by'][0] == 'entity_id'
@@ -156,8 +194,9 @@ def test_requests_respect_api_limits(
     size = [b for b in obj if b['metrics'][0]['name'] == 'obj_bucket_size']
     assert all(b['time_granularity'] == {'unit': 'min', 'value': 60} for b in size)
     # dbaas: one token per region; nodebalancer and lke: two regions each;
-    # logs: one token; objectstorage: one account-wide token.
-    assert fake_api.issued_tokens == 7
+    # logs: one token; objectstorage: one account-wide token;
+    # linode: two regions; blockstorage: one region.
+    assert fake_api.issued_tokens == 10
     token_bodies = [body for _, url, body, _ in fake_api.requests if url.endswith('/objectstorage/token')]
     assert token_bodies == [{}]
 
@@ -242,7 +281,7 @@ def test_second_run_is_throttled(
     dd_run_check(check)
     assert len(_metric_requests(fake_api)) == first
     assert not aggregator.metric_names
-    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.OK, count=5)
+    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.OK, count=7)
 
 
 def test_explicit_entities_and_metrics(
@@ -269,6 +308,22 @@ def test_explicit_entities_and_metrics(
     aggregator.assert_all_metrics_covered()
 
 
+def test_default_excluded_metrics(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    instance = {
+        'personal_access_token': 'test-pat',
+        'services': [{'service_type': 'blockstorage', 'metrics': ['volume_read_latency_p99', 'volume_read_ops']}],
+    }
+    check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance])
+    dd_run_check(check)
+
+    # Listing an excluded metric in `metrics` collects it.
+    aggregator.assert_metric('akamai_cloud_pulse.blockstorage.read_latency_p99', value=COMPLETE_VALUE, count=1)
+    aggregator.assert_metric('akamai_cloud_pulse.blockstorage.read_ops', count=1)
+    aggregator.assert_all_metrics_covered()
+
+
 def test_unauthorized_pat_reports_critical(
     dd_run_check: Callable[..., None], aggregator: AggregatorStub, instance: InstanceType, fake_api: FakeCloudPulse
 ) -> None:
@@ -277,7 +332,7 @@ def test_unauthorized_pat_reports_critical(
     dd_run_check(check)
 
     assert not aggregator.metric_names
-    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.CRITICAL, count=5)
+    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.CRITICAL, count=7)
 
 
 def test_expired_token_is_renewed_once(
@@ -297,7 +352,7 @@ def test_expired_token_is_renewed_once(
 
 
 def test_unsupported_service_type(dd_run_check: Callable[..., None], fake_api: FakeCloudPulse) -> None:
-    instance = {'personal_access_token': 'test-pat', 'services': [{'service_type': 'linode'}]}
+    instance = {'personal_access_token': 'test-pat', 'services': [{'service_type': 'inference'}]}
     check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance])
     with pytest.raises(Exception, match='Unsupported service_type'):
         dd_run_check(check)

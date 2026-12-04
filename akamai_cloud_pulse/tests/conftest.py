@@ -28,6 +28,11 @@ DIMENSION_VALUES = {
     'endpoint': 'us-ord-1.linodeobjects.com',
     'request_type': 'get',
     'response_type': '2xx',
+    'disk_device': 'sda',
+    'operation': 'read',
+    'type': 'disk',
+    'pattern': 'publicin',
+    'linode_id': '7001',
 }
 
 # Regions where the fake Cloud Pulse has no Object Storage data (like a region
@@ -35,9 +40,9 @@ DIMENSION_VALUES = {
 OBJECT_STORAGE_UNSUPPORTED_REGIONS = {'us-sea'}
 
 
-# NOTE: fixtures/lke_metric_definitions.json is built from the LKE Enterprise
-# documentation, not from a live account: Cloud Pulse metrics for LKE Enterprise
-# are in limited availability and the account used for development has no access.
+# NOTE: the *_metric_definitions.json fixtures are live API responses (2026-12-04).
+# The LKE Enterprise metric definitions are live, but the development account has
+# no LKE Enterprise cluster, so lke metric values have never been seen for real.
 
 
 def load_fixture(name: str) -> Any:
@@ -67,6 +72,8 @@ def instance() -> InstanceType:
             {'service_type': 'objectstorage'},
             {'service_type': 'lke'},
             {'service_type': 'logs'},
+            {'service_type': 'linode'},
+            {'service_type': 'blockstorage'},
         ],
         'tags': ['team:test'],
     }
@@ -83,7 +90,7 @@ class FakeCloudPulse:
         self.failing_region: str | None = None
         self.regions = {
             item['id']: item['region']
-            for name in ('databases_instances.json', 'nodebalancers.json')
+            for name in ('databases_instances.json', 'nodebalancers.json', 'linodes.json', 'volumes.json')
             for item in load_fixture(name)['data']
         }
         self.regions.update(
@@ -115,6 +122,10 @@ class FakeCloudPulse:
                 return _response(url, load_fixture('log_streams.json'))
             if path == '/v4/lke/clusters':
                 return _response(url, load_fixture('lke_clusters.json'))
+            if path == '/v4/linode/instances':
+                return _response(url, load_fixture('linodes.json'))
+            if path == '/v4/volumes':
+                return _response(url, load_fixture('volumes.json'))
             if path == '/v4/object-storage/buckets':
                 return _response(url, load_fixture('object_storage_buckets.json'))
             if path.endswith('/metric-definitions'):

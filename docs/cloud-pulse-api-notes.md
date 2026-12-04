@@ -5,7 +5,8 @@ Observed 2026-09-16 against the public Cloud Pulse API.
 ## Flow
 
 1. `GET https://api.linode.com/v4/monitor/services` — service types available to the account.
-   Observed: `dbaas`, `nodebalancer`, `objectstorage`, `logs`. Response includes
+   Observed 2026-09-16: `dbaas`, `nodebalancer`, `objectstorage`, `logs`.
+   Observed 2026-12-04: also `linode`, `blockstorage`, `lke`. Response includes
    `alert.polling_interval_seconds` (min 300).
 2. `GET https://api.linode.com/v4/monitor/services/{service_type}/metric-definitions`
    — fields: `metric`, `label`, `unit`, `metric_type`, `scrape_interval`, `is_alertable`,
@@ -113,21 +114,52 @@ Observed 2026-09-16. Collected by the check since 0.2.0.
 
 ## LKE Enterprise (`lke`)
 
-Checked 2026-09-24. Not verified against a live account.
+Checked 2026-09-24 and again 2026-12-04. Metric values not verified against a live cluster.
 
-- `GET /v4/monitor/services` returned only `dbaas`, `nodebalancer`, `objectstorage`
-  and `logs`, and `GET /v4/monitor/services/lke/metric-definitions` returned
-  `404 Not found`: Cloud Pulse metrics for LKE Enterprise are in limited
-  availability and must be requested through a support ticket.
-- The service type is `lke` (the name the Akamai OpenTelemetry collector uses).
-- Entities are LKE cluster IDs from `GET /v4/lke/clusters`. Only clusters with
-  `tier: enterprise` have metrics; standard clusters are skipped.
-- Documented metrics (units from the docs): `lke_e_ready_worker_nodes` (count),
-  `lke_e_not_ready_worker_nodes` (count), `lke_e_apiserver_request_rate` (request/s),
-  `lke_e_apiserver_request_error_rate` (failed requests/s),
-  `lke_e_apiserver_availability_percent` (%).
-- Aggregations, scrape intervals and dimensions are read from
-  `metric-definitions` at runtime, so they need no code change once access is granted.
+- 2026-09-24: `lke` was missing from `GET /v4/monitor/services` and its
+  `metric-definitions` returned `404`.
+- 2026-12-04: `lke` is listed (label `Kubernetes`, alert polling 300s only) and
+  `metric-definitions` returns 5 metrics. The Akamai changelog of 2026-11-12 says
+  LKE metrics are "now available to all users". `GET /v4/regions` lists
+  `Kubernetes` under `monitors.metrics` in every core region.
+- Standard LKE is still not covered: requesting a token for a standard cluster returns
+  `400 Must be LKE Enterprise Clusters. The following Cluster ids are not supported`.
+  `GET /v4/lke/clusters/{id}` no longer returns a `tier` field for a standard cluster,
+  so the check keeps only clusters with `tier: enterprise`.
+- Entities are LKE cluster IDs from `GET /v4/lke/clusters`.
+- Live definitions (all 60s, no dimensions):
+
+  | metric | unit | aggregates |
+  |---|---|---|
+  | `lke_e_ready_worker_nodes`, `lke_e_not_ready_worker_nodes` | Count | avg, max, min |
+  | `lke_e_apiserver_request_rate`, `lke_e_apiserver_request_error_rate` | rate | sum |
+  | `lke_e_apiserver_availability_percent` | % | avg, max, min |
+
+  The documentation listed `avg` and `sum` for the request rates; the API accepts only `sum`.
+
+## Linodes (`linode`) and Block Storage (`blockstorage`)
+
+Observed 2026-12-04 against a live account (jp-tyo-3).
+
+- Cloud Pulse metrics for both became beta on 2026-10-27 and limited availability
+  "across all core regions" on 2026-11-18 (Akamai changelog). On 2026-10-27,
+  `GET /v4/regions` listed only `ap-southeast`, `id-cgk` and `in-maa` in APAC; on
+  2026-12-04 it lists every core region, including `jp-tyo-3` and `jp-osa`.
+- Entities: Linode IDs from `GET /v4/linode/instances` and volume IDs from
+  `GET /v4/volumes`. Both are regional and numeric, so they follow the same rules as
+  databases and NodeBalancers (single region per request, `entity_ids` on the token).
+- `linode` (300s): `vm_cpu_usage_pct` (%, avg only), `vm_disk_io_rate_iops`
+  (IOPS, avg only; dims `disk_device`, `operation`, `type`),
+  `vm_network_traffic_rate_kbps` (Kbps, avg only; dims `pattern` =
+  `publicin`/`publicout`/`privatein`/`privateout`, `protocol` = `ipv4`/`ipv6`).
+- `blockstorage` (300s, dim `linode_id`): `volume_{read,write}_ops` (Count, sum),
+  `volume_{read,write}_bytes` (KB, sum), `volume_{read,write}_latency_p{50,90,95,99}`
+  (ms, avg).
+- **Latency percentiles report the percentile, not the latency.** For every attached
+  volume checked, `avg_volume_write_latency_p50` was `50`, `_p90` was `90` and
+  `_p99` was `99` (sometimes `99.00000000000001`) in every bucket, while `write_ops`
+  and `write_bytes` changed normally. The check leaves these metrics out unless they
+  are listed in `metrics`.
 
 ## Log delivery (`logs`)
 

@@ -1,0 +1,25 @@
+{
+  "data": [
+    {
+      "id": 8001,
+      "label": "web-data",
+      "region": "us-ord",
+      "size": 10,
+      "status": "active",
+      "linode_id": 7001,
+      "linode_label": "web-1"
+    },
+    {
+      "id": 8002,
+      "label": "spare",
+      "region": "us-ord",
+      "size": 20,
+      "status": "active",
+      "linode_id": null,
+      "linode_label": null
+    }
+  ],
+  "page": 1,
+  "pages": 1,
+  "results": 2
+}
