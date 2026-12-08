@@ -1,0 +1,42 @@
+[build-system]
+requires = ["hatchling>=1.21"]
+build-backend = "hatchling.build"
+
+[project]
+name = "akamai-cloud-pulse-forwarder"
+description = "Send Akamai Cloud Pulse metrics to Datadog without the Datadog Agent (unofficial)"
+license = "BSD-3-Clause"
+requires-python = ">=3.13"
+authors = [{ name = "ymori-aka" }]
+classifiers = [
+    "Private :: Do Not Upload",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Monitoring",
+]
+# The check itself (datadog-akamai-cloud-pulse) is installed from ../akamai_cloud_pulse.
+# datadog-checks-base[deps] is enough to run the check outside the Agent; the [http]
+# extra is not needed and pulls in Kerberos build dependencies.
+dependencies = [
+    "datadog-akamai-cloud-pulse",
+    "datadog-checks-base[deps]>=37.36.0",
+    "requests>=2.32",
+]
+dynamic = ["version"]
+
+[project.optional-dependencies]
+test = ["pytest>=8", "requests-mock>=1.12"]
+
+[project.scripts]
+akamai-cloud-pulse-forwarder = "akamai_cloud_pulse_forwarder.main:main"
+
+[project.urls]
+Source = "https://github.com/ymori-aka/datadog-akamai-cloud-pulse"
+
+[tool.hatch.version]
+path = "src/akamai_cloud_pulse_forwarder/__about__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/akamai_cloud_pulse_forwarder"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
