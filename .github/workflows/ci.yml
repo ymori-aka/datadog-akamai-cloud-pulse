@@ -18,6 +18,9 @@ jobs:
           python-version: "3.13"
       - name: Install ddev
         run: pipx install ddev
+      - name: Install uv
+        # ddev's hatch environments run `uv pip install` in post-install
+        run: pipx install uv
       - name: Configure ddev
         run: |
           ddev config set repos.extras "$GITHUB_WORKSPACE"
