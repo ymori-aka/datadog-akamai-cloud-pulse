@@ -1459,11 +1459,8 @@
           {
             "id": 43,
             "definition": {
-              "title": "Streams reporting",
-              "title_size": "16",
-              "title_align": "left",
               "type": "note",
-              "content": "Delivery metrics only appear for intervals in which the stream delivered logs. An empty chart means no deliveries, not a collection failure.",
+              "content": "**Streams reporting**\n\nDelivery metrics only appear for intervals in which the stream delivered logs. An empty chart means no deliveries, not a collection failure.",
               "background_color": "white",
               "font_size": "14",
               "text_align": "left",
