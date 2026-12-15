@@ -2,13 +2,14 @@
 
 <!-- towncrier release notes start -->
 
-## 0.3.0 / 2026-12-04
+## 0.3.0 / 2026-12-15
 
 ***Added***:
 
 * Collect log delivery (`logs`) metrics for log streams: successful and failed upload counts and the upload error rate.
 * Collect Linode (`linode`) and Block Storage (`blockstorage`) metrics: normalized CPU usage, disk IOPS, and network traffic per Linode, and read and write operations and bytes per attached volume. Block Storage latency percentiles are collected only when listed in `metrics`, because Cloud Pulse currently reports the percentile itself instead of a latency in milliseconds.
 * Collect LKE Enterprise (`lke`) metrics. Standard LKE clusters are skipped because Cloud Pulse rejects them. This support has not been verified against a live LKE Enterprise cluster.
+* Add a Linode StackScript (`deploy/stackscript/akamai-cloud-pulse-datadog.sh`) that creates a small Linode running the Datadog Agent with this check. It asks for the Akamai Cloud token, the Datadog API key and site, and the services to collect, and can create the dashboard and monitors when given an application key.
 
 ## 0.2.0 / 2026-09-19
 
