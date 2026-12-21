@@ -13,7 +13,7 @@ from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.types import InstanceType
 from datadog_checks.dev.utils import get_metadata_metrics
 
-from .conftest import COMPLETE_VALUE, FakeCloudPulse
+from .conftest import COMPLETE_VALUE, FakeCloudPulse, load_fixture
 
 pytestmark = pytest.mark.unit
 
@@ -171,17 +171,23 @@ def test_requests_respect_api_limits(
     dd_run_check(check)
 
     bodies = _metric_requests(fake_api)
-    # 7 dbaas metrics -> 2 requests (one region),
+    # 7 dbaas metrics for every engine -> 2 requests (one region),
+    # 9 PostgreSQL + 9 MySQL + 7 Valkey metrics -> 2 requests each,
     # 15 nodebalancer metrics -> 3 requests x 2 regions,
     # 21 objectstorage metrics in 3 scrape intervals (2 + 1 + 18 metrics) -> 1 + 1 + 4 requests x 2 regions,
+    # 1 objectstorage metric per endpoint -> 1 request x 2 regions,
     # 5 lke metrics -> 1 request x 2 regions,
     # 3 logs metrics -> 1 request (log streams have no region),
     # 3 linode metrics -> 1 request x 2 regions,
     # 4 blockstorage metrics (latency percentiles excluded) -> 1 request (one attached volume).
-    assert len(bodies) == 2 + 6 + 12 + 2 + 1 + 2 + 1
+    assert len(bodies) == 2 + 6 + 6 + 12 + 2 + 2 + 1 + 2 + 1
     for body in bodies:
         assert len(body['metrics']) <= 5
-        assert body['group_by'][0] == 'entity_id'
+        if body['metrics'][0]['name'] == 'obj_concurrent_connections':
+            assert body['group_by'] == ['endpoint']
+            assert 'entity_ids' not in body
+        else:
+            assert body['group_by'][0] == 'entity_id'
         for metric in body['metrics']:
             if metric['name'] == 'cpu_usage':
                 assert metric['aggregate_function'] == 'avg'
@@ -335,6 +341,50 @@ def test_unauthorized_pat_reports_critical(
     aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.CRITICAL, count=7)
 
 
+def test_token_only_collects_every_service(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat'}])
+    dd_run_check(check)
+
+    for service_type in ('dbaas', 'nodebalancer', 'objectstorage', 'lke', 'logs', 'linode', 'blockstorage'):
+        aggregator.assert_service_check(
+            'akamai_cloud_pulse.can_connect', AgentCheck.OK, tags=[f'service_type:{service_type}'], count=1
+        )
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.cpu_usage')
+    aggregator.assert_metric('akamai_cloud_pulse.linode.cpu_usage_pct')
+
+
+def test_token_only_skips_services_without_scope(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    fake_api.unauthorized_paths = {'/v4/linode/instances', '/v4/volumes'}
+    check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat'}])
+    dd_run_check(check)
+
+    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.CRITICAL, count=0)
+    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.OK, count=5)
+    skipped = ('akamai_cloud_pulse.linode.', 'akamai_cloud_pulse.blockstorage.')
+    assert not [m for m in aggregator.metric_names if m.startswith(skipped)]
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.cpu_usage')
+
+    # Skipped services are not listed again until the entity refresh interval passes.
+    listed = len([r for r in fake_api.requests if '/v4/linode/instances' in r[1]])
+    aggregator.reset()
+    dd_run_check(check)
+    assert len([r for r in fake_api.requests if '/v4/linode/instances' in r[1]]) == listed
+
+
+def test_token_only_invalid_token_reports_critical(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    fake_api.pat_status = 401
+    check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat'}])
+    dd_run_check(check)
+
+    aggregator.assert_service_check('akamai_cloud_pulse.can_connect', AgentCheck.CRITICAL, count=7)
+
+
 def test_expired_token_is_renewed_once(
     dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
 ) -> None:
@@ -372,3 +422,85 @@ def test_scrape_seconds(value, expected) -> None:
 )
 def test_pick_aggregate(available, expected) -> None:
     assert _pick_aggregate({'available_aggregate_functions': available}) == expected
+
+
+def test_database_engine_metrics(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    instance = {'personal_access_token': 'test-pat', 'services': [{'service_type': 'dbaas'}]}
+    dd_run_check(AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance]))
+
+    aggregator.assert_metric(
+        'akamai_cloud_pulse.dbaas.pgsql_open_connections_total',
+        value=COMPLETE_VALUE,
+        count=1,
+        tags=[
+            'entity_id:1001',
+            'entity_label:orders-db',
+            'region:us-ord',
+            'engine:postgresql',
+            'engine_version:18.6',
+            'datname:defaultdb',
+            'node_id:primary-1',
+            'node_type:primary',
+            'aggregate_function:max',
+        ],
+    )
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.valkey_keyspace_keys_total', count=1)
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.dbaas.valkey_keyspace_keys_total', 'entity_id:1002')
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.dbaas.mysql_queries_rate_qps', 'entity_id:1004')
+
+
+def test_metrics_of_unused_engines_are_not_queried(dd_run_check: Callable[..., None], fake_api: FakeCloudPulse) -> None:
+    instance = {
+        'personal_access_token': 'test-pat',
+        'services': [{'service_type': 'dbaas', 'entity_ids': [1002]}],
+    }
+    dd_run_check(AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance]))
+
+    queried = {m['name'] for b in _metric_requests(fake_api) for m in b['metrics']}
+    assert 'dbaas_valkey_memory_used_bytes' in queried
+    assert not any(name.startswith(('dbaas_pgsql_', 'dbaas_mysql_')) for name in queried)
+
+
+def test_endpoint_metrics_have_no_bucket(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    instance = {
+        'personal_access_token': 'test-pat',
+        'services': [{'service_type': 'objectstorage', 'metrics': ['obj_concurrent_connections']}],
+    }
+    dd_run_check(AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance]))
+
+    aggregator.assert_metric(
+        'akamai_cloud_pulse.objectstorage.concurrent_connections',
+        value=COMPLETE_VALUE,
+        count=1,
+        tags=['region:us-ord', 'endpoint:us-ord-1.linodeobjects.com', 'aggregate_function:sum'],
+    )
+
+
+def test_metric_definitions_are_refreshed(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse, monkeypatch
+) -> None:
+    full = load_fixture('dbaas_metric_definitions.json')
+    fake_api.definitions['dbaas'] = {**full, 'data': [d for d in full['data'] if d['metric'] == 'cpu_usage']}
+    instance = {'personal_access_token': 'test-pat', 'services': [{'service_type': 'dbaas'}]}
+    check = AkamaiCloudPulseCheck('akamai_cloud_pulse', {}, [instance])
+    dd_run_check(check)
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.memory_usage', count=0)
+
+    # A failed refresh keeps the known definitions.
+    real_time = time.time
+    monkeypatch.setattr(time, 'time', lambda: real_time() + 3700)
+    fake_api.definitions_status = 503
+    aggregator.reset()
+    dd_run_check(check)
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.cpu_usage', at_least=1)
+
+    # Metrics added later are picked up without a restart.
+    monkeypatch.setattr(time, 'time', lambda: real_time() + 7400)
+    fake_api.definitions_status = 200
+    fake_api.definitions.clear()
+    dd_run_check(check)
+    aggregator.assert_metric('akamai_cloud_pulse.dbaas.memory_usage', at_least=1)

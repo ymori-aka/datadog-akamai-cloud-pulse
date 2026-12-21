@@ -158,9 +158,569 @@
           ]
         }
       ]
+    },
+    {
+      "label": "Database Size",
+      "metric": "dbaas_pgsql_database_size_bytes",
+      "unit": "Bytes",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Open Connections Count",
+      "metric": "dbaas_pgsql_open_connections_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Oldest Query Age",
+      "metric": "dbaas_pgsql_oldest_query_age_seconds",
+      "unit": "s",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Oldest Connection Age",
+      "metric": "dbaas_pgsql_oldest_conn_age_seconds",
+      "unit": "s",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Commits Per Second",
+      "metric": "dbaas_pgsql_commits_rate_cps",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "sum"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Rollbacks Per Second",
+      "metric": "dbaas_pgsql_rollbacks_rate_rps",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "sum"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Deadlocks Per Minute",
+      "metric": "dbaas_pgsql_deadlocks_rate_dpm",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "sum"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        },
+        {
+          "label": "Database Name",
+          "dimension_label": "datname",
+          "values": []
+        }
+      ]
+    },
+    {
+      "label": "Replication Lag Age",
+      "metric": "dbaas_pgsql_replication_lag_seconds",
+      "unit": "s",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Replication Lag Size",
+      "metric": "dbaas_pgsql_replication_lag_bytes",
+      "unit": "Bytes",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "MySQL Connections Count",
+      "metric": "dbaas_mysql_open_connections_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Aborted Connections Count",
+      "metric": "dbaas_mysql_aborted_connections_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Aborted Clients Count",
+      "metric": "dbaas_mysql_aborted_clients_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "InnoDB Data Read Rate",
+      "metric": "dbaas_mysql_innodb_data_read_rate_bps",
+      "unit": "rate",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "InnoDB Data Write Rate",
+      "metric": "dbaas_mysql_innodb_data_write_rate_bps",
+      "unit": "rate",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "InnoDB Fsync Rate",
+      "metric": "dbaas_mysql_innodb_fsync_rate_ops",
+      "unit": "rate",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Queries Per Second",
+      "metric": "dbaas_mysql_queries_rate_qps",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Execution Timeouts Count",
+      "metric": "dbaas_mysql_execution_timeouts_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "avg"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Oldest Query Age",
+      "metric": "dbaas_mysql_oldest_query_age_seconds",
+      "unit": "s",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Active Clients Count",
+      "metric": "dbaas_valkey_active_clients_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Blocked Clients Count",
+      "metric": "dbaas_valkey_blocked_clients_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Master Link Replication Offset",
+      "metric": "dbaas_valkey_master_link_repl_offset",
+      "unit": "s",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Total Memory Used",
+      "metric": "dbaas_valkey_memory_used_bytes",
+      "unit": "Bytes",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Resident Set Size Memory Used",
+      "metric": "dbaas_valkey_memory_rss_bytes",
+      "unit": "Bytes",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Fragmentation Ratio",
+      "metric": "dbaas_valkey_memory_fragmentation_ratio",
+      "unit": "%",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
+    },
+    {
+      "label": "Valkey Keys Count",
+      "metric": "dbaas_valkey_keyspace_keys_total",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": false,
+      "available_aggregate_functions": [
+        "max"
+      ],
+      "dimensions": [
+        {
+          "label": "Node Type",
+          "dimension_label": "node_type",
+          "values": [
+            "primary",
+            "secondary"
+          ]
+        }
+      ]
     }
   ],
   "page": 1,
   "pages": 1,
-  "results": 7
+  "results": 32
 }

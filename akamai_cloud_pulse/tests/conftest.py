@@ -22,6 +22,7 @@ COMPLETE_VALUE = 42.0
 
 DIMENSION_VALUES = {
     'node_type': 'primary',
+    'datname': 'defaultdb',
     'port': '443',
     'protocol': 'tcp',
     'config_id': '9001',
@@ -40,7 +41,7 @@ DIMENSION_VALUES = {
 OBJECT_STORAGE_UNSUPPORTED_REGIONS = {'us-sea'}
 
 
-# NOTE: the *_metric_definitions.json fixtures are live API responses (2026-12-04).
+# NOTE: the *_metric_definitions.json fixtures are live API responses (2026-12-21).
 # The LKE Enterprise metric definitions are live, but the development account has
 # no LKE Enterprise cluster, so lke metric values have never been seen for real.
 
@@ -88,6 +89,8 @@ class FakeCloudPulse:
         self.metrics_401_once = False
         self.issued_tokens = 0
         self.failing_region: str | None = None
+        # Entity list paths the token has no scope for (the Linode API answers 401).
+        self.unauthorized_paths: set[str] = set()
         self.regions = {
             item['id']: item['region']
             for name in ('databases_instances.json', 'nodebalancers.json', 'linodes.json', 'volumes.json')
@@ -97,6 +100,10 @@ class FakeCloudPulse:
             {item['hostname']: item['region'] for item in load_fixture('object_storage_buckets.json')['data']}
         )
         self.regions.update({item['id']: item['region'] for item in load_fixture('lke_clusters.json')['data']})
+        self.engines = {item['id']: item['engine'] for item in load_fixture('databases_instances.json')['data']}
+        # Metric definitions to serve instead of the fixtures, by service type.
+        self.definitions: dict[str, Any] = {}
+        self.definitions_status = 200
 
     def get(self, url: str, **kwargs: Any) -> MockResponse:
         return self._handle('get', url, None, kwargs)
@@ -114,6 +121,9 @@ class FakeCloudPulse:
             if self.pat_status != 200:
                 return _response(url, {'errors': [{'reason': 'Invalid Token'}]}, self.pat_status)
             assert auth == 'Bearer test-pat'
+            if path in self.unauthorized_paths:
+                reason = 'Your OAuth token is not authorized to use this endpoint.'
+                return _response(url, {'errors': [{'reason': reason}]}, 401)
             if path == '/v4/databases/instances':
                 return _response(url, load_fixture('databases_instances.json'))
             if path == '/v4/nodebalancers':
@@ -130,6 +140,10 @@ class FakeCloudPulse:
                 return _response(url, load_fixture('object_storage_buckets.json'))
             if path.endswith('/metric-definitions'):
                 service_type = path.split('/')[4]
+                if self.definitions_status != 200:
+                    return _response(url, {'errors': [{'reason': 'Service unavailable'}]}, self.definitions_status)
+                if service_type in self.definitions:
+                    return _response(url, self.definitions[service_type])
                 return _response(url, load_fixture(f'{service_type}_metric_definitions.json'))
             if path.endswith('/token'):
                 if '/objectstorage/' in path and body.get('entity_ids'):
@@ -145,7 +159,7 @@ class FakeCloudPulse:
             assert auth.startswith('Bearer cp-token-')
             if len(body['metrics']) > 5:
                 return _response(url, {'errors': [{'reason': 'Maximum limit of 5 metrics exceeded'}]}, 400)
-            regions = {self.regions.get(i) for i in body['entity_ids']}
+            regions = {self.regions.get(i) for i in body.get('entity_ids', [])}
             if '/objectstorage/' in path:
                 region = body.get('entity_region')
                 if not region:
@@ -159,12 +173,12 @@ class FakeCloudPulse:
                 return _response(url, {'errors': [{'reason': 'Entities belong to different data centers'}]}, 403)
             if self.failing_region is not None and self.failing_region in regions:
                 return _response(url, {'errors': [{'reason': 'Service unavailable'}]}, 503)
-            return _response(url, _metrics_payload(body))
+            return _response(url, _metrics_payload(body, self.engines))
 
         return _response(url, {'errors': [{'reason': 'Not found'}]}, 404)
 
 
-def _metrics_payload(body: dict[str, Any]) -> dict[str, Any]:
+def _metrics_payload(body: dict[str, Any], engines: dict[int, str]) -> dict[str, Any]:
     now = int(time.time())
     step = body['time_granularity']['value'] * 60
     values = [[now - step * i - 3, str(COMPLETE_VALUE)] for i in range(3, 0, -1)]
@@ -174,7 +188,19 @@ def _metrics_payload(body: dict[str, Any]) -> dict[str, Any]:
 
     result = []
     for metric in body['metrics']:
+        if metric['name'] == 'obj_concurrent_connections':
+            # Reported per endpoint: no entity_id, and nothing when filtering by entity_ids.
+            if not body.get('entity_ids'):
+                labels = {
+                    'metric_name': f"{metric['aggregate_function']}_{metric['name']}",
+                    'endpoint': DIMENSION_VALUES['endpoint'],
+                }
+                result.append({'metric': labels, 'values': values})
+            continue
+        engine = {'pgsql': 'postgresql'}.get(metric['name'].split('_')[1], metric['name'].split('_')[1])
         for entity_id in body['entity_ids']:
+            if metric['name'].startswith('dbaas_') and engines[entity_id] != engine:
+                continue
             labels = {'metric_name': f"{metric['aggregate_function']}_{metric['name']}", 'entity_id': str(entity_id)}
             for dim in body['group_by']:
                 if dim in DIMENSION_VALUES:

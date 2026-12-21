@@ -4,8 +4,8 @@
 > integration and is not supported by Akamai Technologies or Datadog, Inc.
 
 A Datadog Agent check that collects metrics from
-[Akamai Cloud Pulse](https://techdocs.akamai.com/cloud-computing/docs/akamai-cloud-pulse)
-(the Akamai Cloud / Linode monitoring API) and submits them to Datadog.
+[Akamai Cloud Observability](https://techdocs.akamai.com/cloud-computing/docs/akamai-cloud-pulse),
+formerly Akamai Cloud Pulse (the Akamai Cloud / Linode monitoring API) and submits them to Datadog.
 
 The integration lives in [`akamai_cloud_pulse/`](akamai_cloud_pulse/) and follows the
 [`DataDog/integrations-extras`](https://github.com/DataDog/integrations-extras) layout,

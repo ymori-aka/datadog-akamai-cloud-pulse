@@ -8,10 +8,10 @@
       "scrape_interval": "3600s",
       "is_alertable": true,
       "available_aggregate_functions": [
-        "sum",
-        "avg",
+        "min",
         "max",
-        "min"
+        "avg",
+        "sum"
       ],
       "dimensions": [
         {
@@ -29,10 +29,10 @@
       "scrape_interval": "3600s",
       "is_alertable": true,
       "available_aggregate_functions": [
-        "sum",
-        "avg",
+        "min",
         "max",
-        "min"
+        "avg",
+        "sum"
       ],
       "dimensions": [
         {
@@ -418,9 +418,27 @@
           "values": []
         }
       ]
+    },
+    {
+      "label": "Max Connections",
+      "metric": "obj_concurrent_connections",
+      "unit": "Count",
+      "metric_type": "gauge",
+      "scrape_interval": "60s",
+      "is_alertable": true,
+      "available_aggregate_functions": [
+        "sum"
+      ],
+      "dimensions": [
+        {
+          "label": "Endpoint",
+          "dimension_label": "endpoint",
+          "values": []
+        }
+      ]
     }
   ],
   "page": 1,
   "pages": 1,
-  "results": 21
+  "results": 22
 }

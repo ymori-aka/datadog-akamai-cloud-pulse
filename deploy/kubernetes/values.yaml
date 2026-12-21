@@ -40,6 +40,5 @@ clusterAgent:
         - personal_access_token: ENC[k8s_secret@datadog/cloud-pulse/pat]
           min_collection_interval: 60
           empty_default_hostname: true
-          services:
-            - service_type: dbaas
-            - service_type: nodebalancer
+          # Without `services`, every supported service is collected and services
+          # the token has no scope for are skipped. Add `services` to narrow it down.

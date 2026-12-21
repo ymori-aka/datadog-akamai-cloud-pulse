@@ -21,8 +21,11 @@ instances:
     #
   - personal_access_token: <PERSONAL_ACCESS_TOKEN>
 
-    ## @param services - list of mappings - required
+    ## @param services - list of mappings - optional
     ## The Cloud Pulse service types to collect.
+    ## If omitted, every supported service is collected, and services whose entities
+    ## the token cannot read (missing scope) are skipped. With that default, the
+    ## personal access token is the only setting you need.
     ## Supported values for `service_type`: `dbaas`, `nodebalancer`, `objectstorage`, `lke`, `logs`,
     ## `linode`, `blockstorage`.
     ## `logs` covers log delivery streams (`entity_ids` are stream IDs).
@@ -44,14 +47,14 @@ instances:
     ## `metrics`: Cloud Pulse metric names to collect. If omitted, every metric
     ## from the service's metric definitions is collected.
     #
-    services:
-      - service_type: dbaas
-      - service_type: nodebalancer
-        entity_ids:
-        - 1234567
-      - service_type: objectstorage
-        entity_regions:
-        - us-east
+    # services:
+    #   - service_type: dbaas
+    #   - service_type: nodebalancer
+    #     entity_ids:
+    #     - 1234567
+    #   - service_type: objectstorage
+    #     entity_regions:
+    #     - us-east
 
     ## @param api_url - string - optional - default: https://api.linode.com/v4
     ## Base URL of the Akamai Cloud (Linode) API.

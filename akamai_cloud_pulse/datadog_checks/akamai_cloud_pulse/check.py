@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import math
 import time
+from collections.abc import Iterator
+from types import SimpleNamespace
 from typing import Any
 
 from requests.exceptions import HTTPError, RequestException
@@ -33,12 +35,20 @@ AGGREGATE_PREFERENCE = ('avg', 'sum', 'max', 'min')
 #   regional        metrics are queried with entity_region, and the token covers
 #                   the whole account (Object Storage rejects entity_ids on the token)
 #   default_exclude metric name prefixes left out unless listed in `metrics`
+#   engine_prefixes metric name prefix -> database engine the metrics apply to
+#   endpoint_metrics metrics reported per endpoint instead of per entity
 SERVICES: dict[str, dict[str, Any]] = {
     'dbaas': {
         'list_path': '/databases/instances',
         'id_field': 'id',
-        'metric_prefix': '',
+        # Only the engine metrics (dbaas_pgsql_*, ...) carry the prefix.
+        'metric_prefix': 'dbaas_',
         'regional': False,
+        'engine_prefixes': {
+            'dbaas_pgsql_': 'postgresql',
+            'dbaas_mysql_': 'mysql',
+            'dbaas_valkey_': 'valkey',
+        },
     },
     'nodebalancer': {
         'list_path': '/nodebalancers',
@@ -63,6 +73,9 @@ SERVICES: dict[str, dict[str, Any]] = {
         'id_field': 'hostname',
         'metric_prefix': 'obj_',
         'regional': True,
+        # These have no entity_id, and a request that filters by entity_ids
+        # returns nothing for them.
+        'endpoint_metrics': ('obj_concurrent_connections',),
     },
     'linode': {
         'list_path': '/linode/instances',
@@ -75,7 +88,7 @@ SERVICES: dict[str, dict[str, Any]] = {
         'id_field': 'id',
         'metric_prefix': 'volume_',
         'regional': False,
-        # As of 2026-12-04 the latency percentiles report the percentile itself
+        # As of 2026-12-21 the latency percentiles report the percentile itself
         # (p50 -> 50, p99 -> 99) instead of milliseconds.
         'default_exclude': ('volume_read_latency_', 'volume_write_latency_'),
     },
@@ -95,6 +108,7 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         super().__init__(name, init_config, instances)
         # service_type -> list of metric definitions
         self._definitions: dict[str, list[dict[str, Any]]] = {}
+        self._definitions_refreshed_at: dict[str, float] = {}
         # service_type -> {entity_id: [tags]}; entity IDs are kept as strings
         self._entities: dict[str, dict[str, list[str]]] = {}
         self._entities_refreshed_at: dict[str, float] = {}
@@ -105,13 +119,25 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         self._api_url = DEFAULT_API_URL
         self._monitor_api_url = DEFAULT_MONITOR_API_URL
         self._entity_refresh_interval = DEFAULT_ENTITY_REFRESH_INTERVAL
+        # When `services` is omitted every supported service is collected, and
+        # services the token cannot read are skipped until this time.
+        self._auto_services = False
+        self._services: list[Any] = []
+        self._skipped_until: dict[str, float] = {}
         self.check_initializations.append(self._initialize)
 
     def _initialize(self) -> None:
         self._api_url = (self.config.api_url or DEFAULT_API_URL).rstrip('/')
         self._monitor_api_url = (self.config.monitor_api_url or DEFAULT_MONITOR_API_URL).rstrip('/')
         self._entity_refresh_interval = self.config.entity_refresh_interval or DEFAULT_ENTITY_REFRESH_INTERVAL
-        for service in self.config.services:
+        if self.config.services:
+            self._services = list(self.config.services)
+        else:
+            self._auto_services = True
+            self._services = [
+                SimpleNamespace(service_type=t, entity_ids=None, entity_regions=None, metrics=None) for t in SERVICES
+            ]
+        for service in self._services:
             if service.service_type not in SERVICES:
                 raise ConfigurationError(
                     f'Unsupported service_type `{service.service_type}`. Supported: {", ".join(sorted(SERVICES))}'
@@ -122,12 +148,21 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
                 )
 
     def check(self, _: InstanceType) -> None:
-        for service in self.config.services:
+        now = time.time()
+        for service in self._services:
             service_type = service.service_type
+            if now < self._skipped_until.get(service_type, 0):
+                continue
             sc_tags = [f'service_type:{service_type}', *(self.config.tags or ())]
             try:
                 self._collect_service(service)
             except CloudPulseAuthError as e:
+                if self._auto_services and service_type in self._definitions:
+                    # The token works for Cloud Pulse (metric definitions loaded) but has no
+                    # scope for this service's entities: skip it instead of reporting an error.
+                    self.log.info('Skipping %s: the token has no access to its entities (%s)', service_type, e)
+                    self._skipped_until[service_type] = now + self._entity_refresh_interval
+                    continue
                 self.log.warning('Cloud Pulse rejected the credentials for %s: %s', service_type, e)
                 self.service_check(self.SERVICE_CHECK_CAN_CONNECT, AgentCheck.CRITICAL, tags=sc_tags, message=str(e))
             except (HTTPError, RequestException, ValueError) as e:
@@ -142,7 +177,7 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         service_type = service.service_type
         now = time.time()
 
-        definitions = self._metric_definitions(service_type)
+        definitions = self._metric_definitions(service_type, now)
         entities = self._resolve_entities(service, now)
         if not entities:
             self.log.info('No %s entities to monitor', service_type)
@@ -161,15 +196,16 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         # Metrics with different scrape intervals are queried separately, each at
         # most once per interval: hourly metrics (for example Object Storage bucket
         # size) would otherwise be fetched and submitted again every run.
-        by_interval: dict[int, list[dict[str, Any]]] = {}
+        # Within an interval, metrics are also split by scope: engine metrics are only
+        # queried for databases of that engine, endpoint metrics without entities.
+        by_interval: dict[int, dict[tuple[str, str], list[dict[str, Any]]]] = {}
         for definition in definitions:
-            by_interval.setdefault(_scrape_seconds(definition), []).append(definition)
+            scopes = by_interval.setdefault(_scrape_seconds(definition), {})
+            scopes.setdefault(_metric_scope(service_type, definition['metric']), []).append(definition)
 
         # Cloud Pulse rejects a request whose entities span regions
         # ("Entities belong to different data centers"), so query each region separately.
-        by_region: dict[str, list[str]] = {}
-        for entity_id, tags in sorted(entities.items()):
-            by_region.setdefault(_region_of(tags), []).append(entity_id)
+        by_region = _group_by_region(entities)
         if SERVICES[service_type]['regional'] and '' in by_region:
             # entity_region is mandatory for these services.
             self.log.warning(
@@ -178,23 +214,21 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
 
         # One failing region should not stop the others; report the first error afterwards.
         first_error: Exception | None = None
-        for scrape_seconds, defs in sorted(by_interval.items()):
+        for scrape_seconds, scopes in sorted(by_interval.items()):
             throttle_key = (service_type, scrape_seconds)
             if now < self._next_query_at.get(throttle_key, 0):
                 continue
             granularity_min = max(1, math.ceil(scrape_seconds / 60))
-            for i in range(0, len(defs), MAX_METRICS_PER_REQUEST):
-                batch = defs[i : i + MAX_METRICS_PER_REQUEST]
-                for region, region_ids in sorted(by_region.items()):
-                    for j in range(0, len(region_ids), MAX_ENTITIES_PER_TOKEN):
-                        ids = tuple(region_ids[j : j + MAX_ENTITIES_PER_TOKEN])
-                        try:
-                            self._query_and_submit(service_type, region, ids, batch, granularity_min, entities, now)
-                        except CloudPulseAuthError:
-                            raise
-                        except (HTTPError, RequestException, ValueError) as e:
-                            self.log.warning('Cloud Pulse %s query failed for region %s: %s', service_type, region, e)
-                            first_error = first_error or e
+            for region, ids, batch, per_endpoint in _plan_requests(scopes, by_region, entities):
+                try:
+                    self._query_and_submit(
+                        service_type, region, ids, batch, granularity_min, entities, now, per_endpoint
+                    )
+                except CloudPulseAuthError:
+                    raise
+                except (HTTPError, RequestException, ValueError) as e:
+                    self.log.warning('Cloud Pulse %s query failed for region %s: %s', service_type, region, e)
+                    first_error = first_error or e
             self._next_query_at[throttle_key] = now + max(60, scrape_seconds)
 
         if first_error is not None:
@@ -209,9 +243,10 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         granularity_min: int,
         entities: dict[str, list[str]],
         now: float,
+        per_endpoint: bool = False,
     ) -> None:
         by_name = {d['metric']: d for d in definitions}
-        group_by = ['entity_id']
+        group_by = [] if per_endpoint else ['entity_id']
         for definition in definitions:
             for dim in definition.get('dimensions') or []:
                 label = dim['dimension_label']
@@ -226,7 +261,8 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         }
         if SERVICES[service_type]['regional']:
             body['entity_region'] = region
-            body['entity_ids'] = list(entity_ids)
+            if not per_endpoint:
+                body['entity_ids'] = list(entity_ids)
         else:
             body['entity_ids'] = [int(i) for i in entity_ids]
         result = self._fetch_metrics(service_type, entity_ids, body)
@@ -251,6 +287,8 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             tags = list(self.config.tags or ())
             if entity_id is not None:
                 tags.extend(entities.get(str(entity_id), [f'entity_id:{entity_id}']))
+            elif per_endpoint:
+                tags.append(f'region:{region}')
             tags.extend(f'{k}:{v}' for k, v in sorted(labels.items()) if v != '')
             tags.append(f'aggregate_function:{aggregate}')
 
@@ -295,9 +333,22 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             page += 1
         return items
 
-    def _metric_definitions(self, service_type: str) -> list[dict[str, Any]]:
-        if service_type not in self._definitions:
-            self._definitions[service_type] = self._api_get_all(f'/monitor/services/{service_type}/metric-definitions')
+    def _metric_definitions(self, service_type: str, now: float) -> list[dict[str, Any]]:
+        refreshed_at = self._definitions_refreshed_at.get(service_type)
+        if refreshed_at is not None and now - refreshed_at < self._entity_refresh_interval:
+            return self._definitions[service_type]
+        try:
+            definitions = self._api_get_all(f'/monitor/services/{service_type}/metric-definitions')
+        except CloudPulseAuthError:
+            raise
+        except (HTTPError, RequestException, ValueError) as e:
+            if service_type not in self._definitions:
+                raise
+            # Keep collecting with the known definitions and try again later.
+            self.log.warning('Could not refresh %s metric definitions: %s', service_type, e)
+        else:
+            self._definitions[service_type] = definitions
+        self._definitions_refreshed_at[service_type] = now
         return self._definitions[service_type]
 
     @staticmethod
@@ -418,11 +469,55 @@ def _entity_tags(service_type: str, item: dict[str, Any]) -> list[str]:
     return tags
 
 
-def _region_of(tags: list[str]) -> str:
+def _tag_value(tags: list[str], key: str) -> str:
     for tag in tags:
-        if tag.startswith('region:'):
-            return tag[len('region:') :]
+        if tag.startswith(f'{key}:'):
+            return tag[len(key) + 1 :]
     return ''
+
+
+def _region_of(tags: list[str]) -> str:
+    return _tag_value(tags, 'region')
+
+
+def _group_by_region(entities: dict[str, list[str]]) -> dict[str, list[str]]:
+    by_region: dict[str, list[str]] = {}
+    for entity_id, tags in sorted(entities.items()):
+        by_region.setdefault(_region_of(tags), []).append(entity_id)
+    return by_region
+
+
+def _metric_scope(service_type: str, metric: str) -> tuple[str, str]:
+    """Return which entities a metric applies to: ('all' | 'engine' | 'endpoint', engine)."""
+    spec = SERVICES[service_type]
+    if metric in spec.get('endpoint_metrics', ()):
+        return ('endpoint', '')
+    for prefix, engine in spec.get('engine_prefixes', {}).items():
+        if metric.startswith(prefix):
+            return ('engine', engine)
+    return ('all', '')
+
+
+def _plan_requests(
+    scopes: dict[tuple[str, str], list[dict[str, Any]]],
+    by_region: dict[str, list[str]],
+    entities: dict[str, list[str]],
+) -> Iterator[tuple[str, tuple[str, ...], list[dict[str, Any]], bool]]:
+    """Yield (region, entity_ids, metric definitions, per_endpoint) within the API limits."""
+    for (kind, engine), defs in sorted(scopes.items()):
+        for i in range(0, len(defs), MAX_METRICS_PER_REQUEST):
+            batch = defs[i : i + MAX_METRICS_PER_REQUEST]
+            for region, region_ids in sorted(by_region.items()):
+                if kind == 'endpoint':
+                    yield region, (), batch, True
+                    continue
+                # Always chunk the full region list, so every scope shares the same tokens.
+                for j in range(0, len(region_ids), MAX_ENTITIES_PER_TOKEN):
+                    ids = tuple(region_ids[j : j + MAX_ENTITIES_PER_TOKEN])
+                    # An unknown engine (the database could not be listed) is queried for everything.
+                    if kind == 'engine' and not any(_tag_value(entities[e], 'engine') in (engine, '') for e in ids):
+                        continue
+                    yield region, ids, batch, False
 
 
 def _scrape_seconds(definition: dict[str, Any]) -> int:

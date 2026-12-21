@@ -100,7 +100,7 @@ class InstanceConfig(BaseModel):
     read_timeout: Optional[float] = None
     request_size: Optional[float] = None
     service: Optional[str] = None
-    services: tuple[Service, ...]
+    services: Optional[tuple[Service, ...]] = None
     skip_proxy: Optional[bool] = None
     tags: Optional[tuple[str, ...]] = None
     timeout: Optional[float] = None

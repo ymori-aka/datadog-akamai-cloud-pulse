@@ -5,8 +5,12 @@
 
 ## Overview
 
-[Akamai Cloud Pulse][1] is the monitoring service for Akamai Cloud (formerly Linode).
+[Akamai Cloud Observability][1] (formerly Akamai Cloud Pulse) is the monitoring service
+for Akamai Cloud. Its metrics and alerts became [generally available][15] in December 2026.
 It exposes metrics for managed services that you cannot install an Agent on.
+
+The check keeps the original name, `akamai_cloud_pulse`, and this page uses "Cloud Pulse"
+for the API it reads. The rename did not change the API or the metric names.
 
 This check polls the Cloud Pulse API and submits the metrics to Datadog, so you can
 chart and alert on them next to the rest of your stack.
@@ -15,16 +19,17 @@ Supported services:
 
 | Cloud Pulse `service_type` | Product | Metrics |
 |---|---|---|
-| `dbaas` | Managed Databases | CPU, memory, disk, IOPS per node |
+| `dbaas` | Managed Databases | CPU, memory, disk, IOPS per node; connections, transactions, replication, and memory metrics of PostgreSQL, MySQL, and Valkey |
 | `nodebalancer` | NodeBalancers | traffic rate, sessions, new sessions, active backends per port |
-| `objectstorage` | Object Storage | content stored, objects, requests, responses, throughput, time to first byte per bucket |
+| `objectstorage` | Object Storage | content stored, objects, requests, responses, throughput, time to first byte per bucket; concurrent connections per endpoint |
 | `logs` | Log delivery streams | successful and failed upload counts, upload error rate per stream |
 | `lke` | LKE Enterprise | ready and not ready worker nodes, API server request rate, error rate, and availability |
 | `linode` | Linodes | normalized CPU usage, disk IOPS, network traffic rate per Linode |
 | `blockstorage` | Block Storage volumes | read and write operations and bytes per volume (latency percentiles on request, see below) |
 
 The check tags every metric with the entity ID, label, and region. It adds the
-database engine and version for databases, and the LKE cluster for NodeBalancers
+database engine and version for databases (and `datname` for metrics of a single
+PostgreSQL database), and the LKE cluster for NodeBalancers
 that LKE creates. Object Storage metrics are tagged with `bucket` and `endpoint`,
 and with `request_type` or `response_type` where Cloud Pulse provides them.
 LKE Enterprise metrics are tagged with the cluster label and Kubernetes version.
@@ -43,6 +48,9 @@ details are never tagged, because they include access key IDs.
 > `50` for p50 and `99` for p99) instead of a latency in milliseconds. To collect them
 > anyway, list them in `metrics`.
 
+> **MySQL metrics are untested.** The PostgreSQL and Valkey metrics were checked against
+> live databases. The `dbaas.mysql_*` metrics follow the live metric definitions only.
+
 ## Setup
 
 ### Prerequisites
@@ -58,8 +66,6 @@ Create an Akamai Cloud [personal access token][2] with these scopes:
 - `Volumes`: Read Only (for `blockstorage`)
 
 Listing log streams (`logs`) needs only the `Monitor` scope.
-
-Access to the Cloud Pulse API may require enrollment, depending on your account.
 
 ### Installation
 
@@ -79,7 +85,8 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
 ### Configuration
 
 1. Create `akamai_cloud_pulse.d/conf.yaml` in the `conf.d/` folder of your
-   [Agent's configuration directory][5]. See the [sample conf.yaml][6] for all options.
+   [Agent's configuration directory][5]. The personal access token is the only
+   required setting:
 
    ```yaml
    init_config:
@@ -88,14 +95,23 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
      - personal_access_token: <PERSONAL_ACCESS_TOKEN>
        min_collection_interval: 60
        empty_default_hostname: true
+   ```
+
+   Without `services`, the check collects every supported service. Services whose
+   entities the token cannot list (missing scope) are skipped without raising an
+   error, and are retried after `entity_refresh_interval`. An invalid token still
+   reports `CRITICAL` for every service.
+
+   To choose services, entities, or metrics, add `services`. See the
+   [sample conf.yaml][6] for all options.
+
+   ```yaml
        services:
          - service_type: dbaas
          - service_type: nodebalancer
            entity_ids: [1234567]
          - service_type: objectstorage
            entity_regions: [us-east]
-         - service_type: lke
-         - service_type: logs
    ```
 
    - If you omit `entity_ids`, the check discovers every entity the token can see
@@ -136,6 +152,15 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
 - Object Storage metrics are queried per region with `entity_region`. Cloud Pulse
   does not accept bucket IDs on the token request, so the token covers every
   bucket on the account.
+- `objectstorage.concurrent_connections` belongs to an endpoint, not a bucket. It covers
+  every bucket on the endpoint, even when `entity_ids` narrows the buckets.
+  The API returns values for it only every few minutes on a quiet endpoint, so gaps are normal.
+- Database engine metrics are only queried for databases of that engine. PostgreSQL also
+  returns a series without `datname` for shared objects, so filter or group by `datname`
+  when you average rates such as `dbaas.pgsql_commits_rate_cps`.
+- Metric definitions and the entity list are reloaded every `entity_refresh_interval`
+  (1 hour by default), so new metrics appear without a restart.
+- The API allows 300 metric requests per minute, per account and service type.
 - Cloud Pulse aggregates data into buckets that match each metric's scrape
   interval: 1 minute for databases and most Object Storage metrics, 5 minutes for
   NodeBalancers, Linodes, and volumes, 15 minutes for Object Storage time to first byte, and 1 hour for
@@ -189,7 +214,7 @@ This integration does not include any events.
 | No Object Storage metrics for a region | Cloud Pulse does not support Object Storage metrics in that region yet. |
 | Unauthorized when listing buckets | The token lacks the `Object Storage` read scope. |
 | No `logs` metrics for a stream | The stream did not attempt a delivery in the last interval. Open a support ticket if `logs` is missing from `GET /v4/monitor/services`. |
-| No `linode` or `blockstorage` metrics for a region | Cloud Pulse metrics for Linodes and Block Storage are in limited availability in core regions only. Check the `monitors` field of `GET /v4/regions`. Requests in other regions succeed with no data. |
+| No `linode` or `blockstorage` metrics for a region | Metrics for Linodes and Block Storage are available in core regions only. Check the `monitors` field of `GET /v4/regions`. Requests in other regions succeed with no data. |
 | No `lke` metrics at all | The clusters are standard LKE. Cloud Pulse rejects them (`Must be LKE Enterprise Clusters`), so the check skips them. |
 | A metric is missing for some entities | The metric does not apply, for example UDP metrics on a NodeBalancer with only TCP configs. |
 
@@ -209,3 +234,4 @@ Open an issue at [ymori-aka/datadog-akamai-cloud-pulse][13].
 [12]: https://docs.datadoghq.com/metrics/custom_metrics/
 [13]: https://github.com/ymori-aka/datadog-akamai-cloud-pulse/issues
 [14]: https://techdocs.akamai.com/cloud-computing/docs/lke-e-metrics
+[15]: https://techdocs.akamai.com/cloud-computing/changelog/dec-16-2026-akamai-cloud-observability-now-ga

@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 0.4.0 / 2026-12-21
+
+***Added***:
+
+* Collect the database engine metrics that Akamai added in December 2026: PostgreSQL (`dbaas.pgsql_*`), MySQL (`dbaas.mysql_*`), and Valkey (`dbaas.valkey_*`). Each database is only queried for the metrics of its own engine. PostgreSQL metrics are tagged with the database name (`datname`). The MySQL metrics have not been verified against a live database.
+* Collect `objectstorage.concurrent_connections`. It is reported per endpoint, not per bucket, so it is tagged with `region` and `endpoint` only.
+* `services` is now optional. Without it, the check collects every supported service and skips services whose entities the token cannot list, so the personal access token is the only required setting.
+* The overview dashboard has an Overview row with resource counts and color-coded health values, plus top lists and panels for database available memory, database engine metrics, Object Storage transfer, error responses, and connections, and the busiest Linodes and volumes.
+
+***Changed***:
+
+* Metric definitions are reloaded every `entity_refresh_interval`, so metrics that Akamai adds later are collected without restarting the Agent.
+* The documentation uses the new product name, Akamai Cloud Observability (formerly Akamai Cloud Pulse). The check name, metric prefix, and API are unchanged.
+
 ## 0.3.0 / 2026-12-15
 
 ***Added***:

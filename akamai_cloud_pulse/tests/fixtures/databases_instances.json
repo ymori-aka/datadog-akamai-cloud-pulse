@@ -23,9 +23,17 @@
       "engine": "mysql",
       "version": "8.0",
       "status": "suspended"
+    },
+    {
+      "id": 1004,
+      "label": "legacy",
+      "region": "us-ord",
+      "engine": "mysql",
+      "version": "8.4",
+      "status": "active"
     }
   ],
   "page": 1,
   "pages": 1,
-  "results": 3
+  "results": 4
 }

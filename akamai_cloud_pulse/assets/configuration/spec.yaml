@@ -18,9 +18,11 @@ files:
       value:
         type: string
     - name: services
-      required: true
       description: |
         The Cloud Pulse service types to collect.
+        If omitted, every supported service is collected, and services whose entities
+        the token cannot read (missing scope) are skipped. With that default, the
+        personal access token is the only setting you need.
         Supported values for `service_type`: `dbaas`, `nodebalancer`, `objectstorage`, `lke`, `logs`,
         `linode`, `blockstorage`.
         `logs` covers log delivery streams (`entity_ids` are stream IDs).
