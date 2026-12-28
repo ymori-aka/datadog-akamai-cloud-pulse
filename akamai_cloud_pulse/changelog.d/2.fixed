@@ -1,0 +1,1 @@
+Collect LKE Enterprise clusters: list them from the v4beta API, because `/v4/lke/clusters` leaves out the `tier` field and every cluster was skipped. Log a warning when the cluster list has no `tier` field.
