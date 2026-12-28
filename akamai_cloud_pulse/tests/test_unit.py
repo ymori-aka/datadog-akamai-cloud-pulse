@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import time
+from datetime import datetime
 from typing import Callable
 
 import pytest
@@ -540,3 +541,53 @@ def test_lke_list_without_tier_logs_a_warning(
 
     assert 'no `tier` field' in caplog.text
     aggregator.assert_metric('akamai_cloud_pulse.lke.ready_worker_nodes', count=0)
+
+
+def test_delayed_log_metrics_are_submitted_once_per_bucket(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    fake_api: FakeCloudPulse,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    check = AkamaiCloudPulseCheck(
+        'akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat', 'services': [{'service_type': 'logs'}]}]
+    )
+    success: dict = {'metric': {'entity_id': '501', 'metric_name': 'sum_success_upload_count'}}
+    error: dict = {'metric': {'entity_id': '501', 'metric_name': 'sum_error_upload_count'}}
+    bodies: list[dict] = []
+
+    def fetch(service_type: str, entity_ids: tuple[str, ...], body: dict) -> list[dict]:
+        bodies.append(body)
+        return [success, error]
+
+    monkeypatch.setattr(check, '_fetch_metrics', fetch)
+    # Two hours behind: the last buckets are null and the newest value is still filling.
+    start = 1_000_000
+
+    def run(success_values: list, error_values: list) -> tuple[list[float], list[float]]:
+        success['values'] = [[start + 300 * i, v] for i, v in enumerate(success_values)]
+        error['values'] = [[start + 300 * i, v] for i, v in enumerate(error_values)]
+        check._next_query_at.clear()
+        aggregator.reset()
+        dd_run_check(check)
+        return tuple(
+            [m.value for m in aggregator.metrics(f'akamai_cloud_pulse.logs.{name}_upload_count')]
+            for name in ('success', 'error')
+        )
+
+    assert run(['5', '7', '1', None, None], [None] * 5) == ([7.0], [])
+    # Nothing new was completed.
+    assert run(['5', '7', '2', None, None], [None] * 5) == ([], [])
+    # Two buckets completed at once are caught up in order, and a lone error is not lost.
+    assert run(['5', '7', '3', '0', '4'], [None, None, None, '2', None]) == ([3.0], [2.0])
+    assert run(['5', '7', '3', '0', '4'], [None, None, None, '2', None]) == ([0.0], [])
+
+    for body in bodies:
+        assert 'relative_time_duration' not in body
+        begin, end = (
+            datetime.fromisoformat(body['absolute_time_duration'][k].replace('Z', '+00:00')) for k in ('start', 'end')
+        )
+        assert (end - begin).total_seconds() == 180 * 60
+        # Aligned boundaries keep the buckets identical from run to run.
+        assert end.timestamp() % 300 == 0
+    assert all(b['time_granularity'] == {'unit': 'min', 'value': 5} for b in bodies)

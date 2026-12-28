@@ -2990,7 +2990,7 @@
             "id": 43,
             "definition": {
               "type": "note",
-              "content": "**Streams reporting**\n\nDelivery metrics only appear for intervals in which the stream delivered logs. An empty chart means no deliveries, not a collection failure.",
+              "content": "**Streams reporting**\n\nCloud Pulse publishes delivery metrics about 2 hours late, so these charts trail real time by that much. Intervals without deliveries report 0.",
               "background_color": "white",
               "font_size": "14",
               "text_align": "left",
