@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Iterator
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from typing import Any
 
@@ -37,6 +38,8 @@ AGGREGATE_PREFERENCE = ('avg', 'sum', 'max', 'min')
 #   default_exclude metric name prefixes left out unless listed in `metrics`
 #   engine_prefixes metric name prefix -> database engine the metrics apply to
 #   endpoint_metrics metrics reported per endpoint instead of per entity
+#   delayed_window  (window, granularity) in minutes for metrics Cloud Pulse publishes
+#                   late; their buckets are submitted once each, in order
 #   list_api_version API version used to list entities when it differs from the
 #                   configured one (the URL's trailing /v4 is replaced)
 SERVICES: dict[str, dict[str, Any]] = {
@@ -72,6 +75,10 @@ SERVICES: dict[str, dict[str, Any]] = {
         'id_field': 'id',
         'metric_prefix': '',
         'regional': False,
+        # As of 2026-12-28 values show up about 2 hours late, so a query for the
+        # last few minutes is always empty. A window this long needs 5-minute
+        # granularity, which is also the documented reporting frequency.
+        'delayed_window': (180, 5),
     },
     'objectstorage': {
         'list_path': '/object-storage/buckets',
@@ -121,6 +128,8 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         self._tokens: dict[tuple[str, tuple[str, ...]], tuple[str, float]] = {}
         # (service_type, scrape_seconds) -> earliest time the next query is worthwhile
         self._next_query_at: dict[tuple[str, int], float] = {}
+        # (service_type, series labels) -> newest bucket submitted, for `delayed_window` services
+        self._last_buckets: dict[tuple[str, tuple[tuple[str, str], ...]], float] = {}
         self._api_url = DEFAULT_API_URL
         self._monitor_api_url = DEFAULT_MONITOR_API_URL
         self._entity_refresh_interval = DEFAULT_ENTITY_REFRESH_INTERVAL
@@ -258,9 +267,23 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
                 if label not in group_by:
                     group_by.append(label)
 
+        delayed_window = SERVICES[service_type].get('delayed_window')
+        duration: dict[str, Any]
+        if delayed_window:
+            window_min, granularity_min = delayed_window
+            # Buckets are counted from the start of the window. Fixed boundaries keep
+            # them the same in every run, so none is submitted twice.
+            step = granularity_min * 60
+            end = int(now // step) * step
+            duration = {
+                'absolute_time_duration': {'start': _iso_utc(end - window_min * 60), 'end': _iso_utc(end)},
+            }
+        else:
+            duration = {'relative_time_duration': {'unit': 'min', 'value': granularity_min * 3}}
+
         body: dict[str, Any] = {
             'metrics': [{'name': d['metric'], 'aggregate_function': _pick_aggregate(d)} for d in definitions],
-            'relative_time_duration': {'unit': 'min', 'value': granularity_min * 3},
+            **duration,
             'time_granularity': {'unit': 'min', 'value': granularity_min},
             'group_by': group_by,
         }
@@ -276,17 +299,31 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
         # only submit points that are at least one full bucket old.
         cutoff = now - granularity_min * 60
         prefix = SERVICES[service_type]['metric_prefix']
+        # Newest bucket published for any series: where delayed metrics currently end.
+        newest = max(
+            (float(ts) for series in result for ts, value in series.get('values') or [] if value is not None),
+            default=0.0,
+        )
         for series in result:
             labels = dict(series.get('metric') or {})
+            series_key = (service_type, tuple(sorted((k, str(v)) for k, v in labels.items())))
             raw_name = labels.pop('metric_name', '')
             aggregate, _, cp_name = raw_name.partition('_')
             if cp_name not in by_name:
                 self.log.debug('Skipping unexpected series %s', raw_name)
                 continue
 
-            point = _latest_point(series.get('values') or [], cutoff)
-            if point is None:
-                continue
+            values = series.get('values') or []
+            if delayed_window:
+                bucket = _next_delayed_point(values, newest, self._last_buckets.get(series_key))
+                if bucket is None:
+                    continue
+                self._last_buckets[series_key], point = bucket
+            else:
+                latest = _latest_point(values, cutoff)
+                if latest is None:
+                    continue
+                point = latest
 
             entity_id = labels.pop('entity_id', None)
             tags = list(self.config.tags or ())
@@ -575,6 +612,23 @@ def _latest_point(values: list[Any], cutoff: float) -> float | None:
                 continue
             latest_ts = ts
     return latest_value
+
+
+def _iso_utc(timestamp: int) -> str:
+    return datetime.fromtimestamp(timestamp, timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _next_delayed_point(values: list[Any], newest: float, last_submitted: float | None) -> tuple[float, float] | None:
+    """Return the next (timestamp, value) to submit for a metric that is published late.
+
+    The bucket at `newest` can still be filling, so it is held back. The first
+    run starts at the newest complete bucket; later runs continue in order, so each
+    bucket is submitted exactly once.
+    """
+    points = sorted((float(ts), float(value)) for ts, value in values if value is not None and float(ts) < newest)
+    if last_submitted is None:
+        return points[-1] if points else None
+    return next((point for point in points if point[0] > last_submitted), None)
 
 
 def _raise_for_status(response: Any) -> None:

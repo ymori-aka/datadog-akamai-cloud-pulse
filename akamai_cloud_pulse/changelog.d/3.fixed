@@ -1,0 +1,1 @@
+Collect log delivery metrics: Cloud Pulse publishes them about 2 hours late, so the query for the last 3 minutes was always empty. The check now looks back 3 hours and submits each 5-minute bucket once.

@@ -173,9 +173,9 @@ In containers, bake the wheel into a custom Agent image. See [`deploy/`][4].
   point per hour.
 - Object Storage request and response metrics exist only when the bucket was
   used during the interval. Gaps mean no activity, not a collection failure.
-- Log delivery metrics behave the same way: a stream only reports an interval in
-  which it attempted a delivery, and the error series only exists once a delivery
-  has failed.
+- Cloud Pulse publishes log delivery metrics about 2 hours late, so they trail real
+  time by that much in Datadog. Intervals without deliveries report 0, and the error
+  series only exists once a delivery has failed.
 
 ## Data Collected
 
@@ -213,7 +213,7 @@ This integration does not include any events.
 | `403` with `entity_ids are not valid` | A configured entity was deleted or the token cannot read it. |
 | No Object Storage metrics for a region | Cloud Pulse does not support Object Storage metrics in that region yet. |
 | Unauthorized when listing buckets | The token lacks the `Object Storage` read scope. |
-| No `logs` metrics for a stream | The stream did not attempt a delivery in the last interval. Open a support ticket if `logs` is missing from `GET /v4/monitor/services`. |
+| No `logs` metrics for a stream | Cloud Pulse publishes these values about 2 hours late, so a new stream takes that long to appear. Open a support ticket if `logs` is missing from `GET /v4/monitor/services`. |
 | No `linode` or `blockstorage` metrics for a region | Metrics for Linodes and Block Storage are available in core regions only. Check the `monitors` field of `GET /v4/regions`. Requests in other regions succeed with no data. |
 | No `lke` metrics at all | The clusters are standard LKE. Cloud Pulse rejects them (`Must be LKE Enterprise Clusters`), so the check skips them. |
 | A metric is missing for some entities | The metric does not apply, for example UDP metrics on a NodeBalancer with only TCP configs. |

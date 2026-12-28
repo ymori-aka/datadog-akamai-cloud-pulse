@@ -177,6 +177,16 @@ Observed 2026-09-26 against a live account. Collected by the check since 0.3.0.
 - Data is sparse. An audit stream delivered 6-13 times per hour, so a 1-minute
   query is usually empty. Series that never occurred (for example errors on a
   healthy stream) are absent from the response, and the oldest points can be `null`.
+- **Values are published about 2 hours late** (observed 2026-12-28). At 15:25 the newest
+  non-null 1-minute bucket was 13:26, at 15:28 it was 13:28, so a query for the last few
+  minutes is always empty. Intervals without deliveries report `0`, not a gap.
+- Queries longer than 2 hours need at least 5-minute granularity (`Minimum Aggregation
+  Interval should be 5min`), and no query can span more than 31 days.
+- With `relative_time_duration` the buckets are counted from the time of the request, so
+  their boundaries move with every query. With an aligned `absolute_time_duration`
+  (`start` / `end`) they are stable. A bucket's timestamp is the end of its interval.
+- `success_upload_count` can stay at `0` for deliveries that did reach the destination,
+  so do not treat it as an exact count.
 - The `status_code` label did not appear on the series returned for a healthy stream.
 - The Cloud Manager dashboard is "Log Delivery Status" (`GET /v4/monitor/services/logs/dashboards`).
 - Alert evaluation periods for logs are 2, 3 or 4 hours, which matches the sparse data.
