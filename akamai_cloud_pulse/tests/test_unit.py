@@ -504,3 +504,39 @@ def test_metric_definitions_are_refreshed(
     fake_api.definitions.clear()
     dd_run_check(check)
     aggregator.assert_metric('akamai_cloud_pulse.dbaas.memory_usage', at_least=1)
+
+
+def test_lke_clusters_are_listed_from_v4beta(
+    dd_run_check: Callable[..., None], aggregator: AggregatorStub, fake_api: FakeCloudPulse
+) -> None:
+    # `tier` is a beta field that only the v4beta API returns.
+    check = AkamaiCloudPulseCheck(
+        'akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat', 'services': [{'service_type': 'lke'}]}]
+    )
+    dd_run_check(check)
+
+    listed = [url for _, url, _, _ in fake_api.requests if '/lke/clusters' in url]
+    assert listed and all('/v4beta/lke/clusters' in url for url in listed)
+    aggregator.assert_metric_has_tag('akamai_cloud_pulse.lke.ready_worker_nodes', 'entity_id:300')
+
+
+def test_lke_list_without_tier_logs_a_warning(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    fake_api: FakeCloudPulse,
+    caplog: pytest.LogCaptureFixture,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clusters = load_fixture('lke_clusters.json')
+    for cluster in clusters['data']:
+        del cluster['tier']
+    monkeypatch.setattr(
+        'tests.conftest.load_fixture', lambda name: clusters if name == 'lke_clusters.json' else load_fixture(name)
+    )
+    check = AkamaiCloudPulseCheck(
+        'akamai_cloud_pulse', {}, [{'personal_access_token': 'test-pat', 'services': [{'service_type': 'lke'}]}]
+    )
+    dd_run_check(check)
+
+    assert 'no `tier` field' in caplog.text
+    aggregator.assert_metric('akamai_cloud_pulse.lke.ready_worker_nodes', count=0)

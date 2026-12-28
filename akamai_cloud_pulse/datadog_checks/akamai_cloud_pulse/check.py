@@ -37,6 +37,8 @@ AGGREGATE_PREFERENCE = ('avg', 'sum', 'max', 'min')
 #   default_exclude metric name prefixes left out unless listed in `metrics`
 #   engine_prefixes metric name prefix -> database engine the metrics apply to
 #   endpoint_metrics metrics reported per endpoint instead of per entity
+#   list_api_version API version used to list entities when it differs from the
+#                   configured one (the URL's trailing /v4 is replaced)
 SERVICES: dict[str, dict[str, Any]] = {
     'dbaas': {
         'list_path': '/databases/instances',
@@ -58,6 +60,9 @@ SERVICES: dict[str, dict[str, Any]] = {
     },
     'lke': {
         'list_path': '/lke/clusters',
+        # `tier` (standard or enterprise) is a beta field: /v4 leaves it out, so
+        # every cluster would look like a standard one and be skipped.
+        'list_api_version': 'v4beta',
         'id_field': 'id',
         'metric_prefix': 'lke_e_',
         'regional': False,
@@ -314,20 +319,29 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
 
     # ---- Linode API -------------------------------------------------------
 
-    def _api_get(self, path: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    def _api_get(
+        self, path: str, params: dict[str, Any] | None = None, api_version: str | None = None
+    ) -> dict[str, Any]:
         response = self.http.get(
-            f'{self._api_url}{path}',
+            f'{self._versioned_api_url(api_version)}{path}',
             params=params,
             extra_headers={'Authorization': f'Bearer {self.config.personal_access_token}'},
         )
         _raise_for_status(response)
         return response.json()
 
-    def _api_get_all(self, path: str) -> list[dict[str, Any]]:
+    def _versioned_api_url(self, api_version: str | None) -> str:
+        if not api_version:
+            return self._api_url
+        base, _, last = self._api_url.rpartition('/')
+        # Only a URL that ends in an API version (…/v4) can be switched.
+        return f'{base}/{api_version}' if last.startswith('v') and last[1:2].isdigit() else self._api_url
+
+    def _api_get_all(self, path: str, api_version: str | None = None) -> list[dict[str, Any]]:
         items: list[dict[str, Any]] = []
         page, pages = 1, 1
         while page <= pages:
-            payload = self._api_get(path, {'page': page, 'page_size': 500})
+            payload = self._api_get(path, {'page': page, 'page_size': 500}, api_version)
             items.extend(payload.get('data') or [])
             pages = payload.get('pages') or 1
             page += 1
@@ -382,7 +396,9 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             return self._entities[service_type]
 
         try:
-            items = self._api_get_all(SERVICES[service_type]['list_path'])
+            items = self._api_get_all(
+                SERVICES[service_type]['list_path'], SERVICES[service_type].get('list_api_version')
+            )
         except CloudPulseAuthError:
             raise
         except (HTTPError, RequestException, ValueError) as e:
@@ -393,6 +409,11 @@ class AkamaiCloudPulseCheck(AgentCheck, ConfigMixin):
             items = []
 
         id_field = SERVICES[service_type]['id_field']
+        if service_type == 'lke' and items and all('tier' not in item for item in items):
+            self.log.warning(
+                'The LKE cluster list has no `tier` field, so no cluster can be identified as LKE Enterprise. '
+                'List the cluster IDs in `entity_ids` to collect them anyway.'
+            )
         discovered = {}
         for item in items:
             if service_type == 'dbaas' and item.get('status') not in (None, 'active'):
