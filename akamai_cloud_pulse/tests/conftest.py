@@ -130,7 +130,7 @@ class FakeCloudPulse:
                 return _response(url, load_fixture('nodebalancers.json'))
             if path == '/v4/monitor/streams':
                 return _response(url, load_fixture('log_streams.json'))
-            if path == '/v4/lke/clusters':
+            if path == '/v4beta/lke/clusters':
                 return _response(url, load_fixture('lke_clusters.json'))
             if path == '/v4/linode/instances':
                 return _response(url, load_fixture('linodes.json'))
